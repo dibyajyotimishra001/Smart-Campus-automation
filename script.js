@@ -1,7 +1,7 @@
 // Backend Server Configuration (Change this single line when deploying to production)
 // const API_BASE_URL = "https://smart-campus-automation-9nsu.onrender.com";
-const API_BASE_URL = "http://localhost:8000";
-// const API_BASE_URL = "https://smart-campus-automation-9nsu.onrender.com";
+// const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = "https://smart-campus-automation-1.onrender.com";
 
 // Light - Dark mode logic
 const sunIcon = document.querySelector(".dark-mode-toggle");
