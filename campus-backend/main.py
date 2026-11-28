@@ -1,34 +1,66 @@
-from fastapi import FastAPI, HTTPException, Depends
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure
-from datetime import datetime, timedelta
-import jwt
+
+# Load environment variables from .env file
+load_dotenv()
+
+MONGO_URI = os.getenv("MONGO_URI")
+DB_NAME = os.getenv("DB_NAME", "smart_campus")
+JWT_SECRET = os.getenv("JWT_SECRET")
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+TOKEN_EXPIRE_HOURS = int(os.getenv("TOKEN_EXPIRE_HOURS", "4"))
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "*").split(",")
+    if origin.strip()
+]
+
+# Fail fast if critical environment variables are missing
+missing_vars = [
+    name
+    for name, value in {
+        "MONGO_URI": MONGO_URI,
+        "JWT_SECRET": JWT_SECRET,
+        "ADMIN_USERNAME": ADMIN_USERNAME,
+        "ADMIN_PASSWORD": ADMIN_PASSWORD,
+    }.items()
+    if not value
+]
+if missing_vars:
+    raise RuntimeError(f"Missing required environment variables: {', '.join(missing_vars)}")
 
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-MONGO_URL = "mongodb+srv://mishradibyajyoti011_db_user:raj@cluster0.hwomcto.mongodb.net/"
-
 client = MongoClient(
-    MONGO_URL, 
+    MONGO_URI,
     serverSelectionTimeoutMS=5000,
-    tlsAllowInvalidCertificates=True
+    tlsAllowInvalidCertificates=True,
 )
 
-db = client.smart_campus
+db = client[DB_NAME]
 
 try:
-    client.admin.command('ping')
+    client.admin.command("ping")
     print("Database Connected Successfully!")
 except OperationFailure as e:
     print(f"Authentication Failed (Check username/password): {e}")
@@ -41,27 +73,30 @@ except Exception as e:
 @app.get("/api/structure")
 def get_campus_structure():
     try:
-        raw_data = list(db.data_set_1.find({}, {"course": 1, "semester": 1, "section": 1, "_id": 0}))
+        raw_data = list(
+            db.data_set_1.find({}, {"course": 1, "semester": 1, "section": 1, "_id": 0})
+        )
         campus_data = {}
-        
+
         for doc in raw_data:
             c = doc.get("course")
-            sem = str(doc.get("semester"))
+            sem = doc.get("semester")
             sec = doc.get("section")
-            
+
             if not c or not sem or not sec:
                 continue
-                
+            sem = str(sem)
+
             if c not in campus_data:
                 campus_data[c] = {"semesters": [], "sections": {}}
-                
+
             if sem not in campus_data[c]["semesters"]:
                 campus_data[c]["semesters"].append(sem)
                 campus_data[c]["sections"][sem] = []
-                
+
             if sec not in campus_data[c]["sections"][sem]:
                 campus_data[c]["sections"][sem].append(sec)
-                
+
         return {"status": "success", "data": campus_data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -71,12 +106,12 @@ def get_campus_structure():
 def get_timetable(course: str, semester: str, section: str):
     sem_query = {"$in": [semester, int(semester)]} if semester.isdigit() else semester
     query = {"course": course.lower(), "semester": sem_query, "section": section}
-    
+
     raw_data = list(db.data_set_1.find(query))
-    
+
     for item in raw_data:
         item["_id"] = str(item["_id"])
-        
+
     return {"status": "success", "data": raw_data}
 
 
@@ -101,23 +136,22 @@ def get_faculty():
                         faculty_data[fid] = {
                             "faculty_id": fid,
                             "faculty_name": faculty.get("name"),
-                            "classes": []
+                            "classes": [],
                         }
 
-                    faculty_data[fid]["classes"].append({
-                        "course": course,
-                        "semester": semester,
-                        "section": section,
-                        "day": day.strip(),
-                        "subject": item.get("subject", {}).get("name"),
-                        "time": item.get("time_range"),
-                        "room": item.get("room", {}).get("number")
-                    })
+                    faculty_data[fid]["classes"].append(
+                        {
+                            "course": course,
+                            "semester": semester,
+                            "section": section,
+                            "day": day.strip(),
+                            "subject": item.get("subject", {}).get("name"),
+                            "time": item.get("time_range"),
+                            "room": item.get("room", {}).get("number"),
+                        }
+                    )
 
-        return {
-            "status": "success",
-            "data": list(faculty_data.values())
-        }
+        return {"status": "success", "data": list(faculty_data.values())}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -132,7 +166,7 @@ def get_rooms():
                     "course": 1,
                     "semester": 1,
                     "section": 1,
-                    "schedule": {"$objectToArray": "$schedule"}
+                    "schedule": {"$objectToArray": "$schedule"},
                 }
             },
             {"$unwind": "$schedule"},
@@ -153,9 +187,9 @@ def get_rooms():
                             "section": "$section",
                             "day": {"$trim": {"input": "$schedule.k"}},
                             "subject": "$schedule.v.subject.name",
-                            "time": "$schedule.v.time_range"
+                            "time": "$schedule.v.time_range",
                         }
-                    }
+                    },
                 }
             },
             {
@@ -163,15 +197,12 @@ def get_rooms():
                     "_id": 0,
                     "room_number": "$_id",
                     "capacity": 1,
-                    "classes": 1
+                    "classes": 1,
                 }
-            }
+            },
         ]
 
-        return {
-            "status": "success",
-            "data": list(db.data_set_1.aggregate(pipeline))
-        }
+        return {"status": "success", "data": list(db.data_set_1.aggregate(pipeline))}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -187,21 +218,25 @@ def get_room_timetable(room_number: str):
                 for item in classes:
                     room = item.get("room", {})
                     if room.get("number") == room_number:
-                        room_classes.append({
-                            "room": room_number,
-                            "course": doc.get("course"),
-                            "semester": doc.get("semester"),
-                            "section": doc.get("section"),
-                            "day": day.strip(),
-                            "subject": item.get("subject", {}).get("name"),
-                            "faculty": item.get("faculty", {}).get("name"),
-                            "time": item.get("time_range")
-                        })
+                        room_classes.append(
+                            {
+                                "room": room_number,
+                                "course": doc.get("course"),
+                                "semester": doc.get("semester"),
+                                "section": doc.get("section"),
+                                "day": day.strip(),
+                                "subject": item.get("subject", {}).get("name"),
+                                "faculty": item.get("faculty", {}).get("name"),
+                                "time": item.get("time_range"),
+                            }
+                        )
 
         if not room_classes:
             raise HTTPException(status_code=404, detail="Room not found")
 
         return {"status": "success", "data": room_classes}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -235,7 +270,7 @@ def find_conflicts(classes):
     for item in classes:
         day = item.get("day", "").strip()
         time_range = item.get("time_range", "").strip()
-        
+
         if not day or not time_range:
             continue
 
@@ -246,13 +281,15 @@ def find_conflicts(classes):
         if fid:
             f_key = (fid, day, time_range)
             if f_key in faculty_tracker:
-                conflicts.append({
-                    "type": "Faculty Conflict",
-                    "entity": faculty.get("name", fid),
-                    "day": day,
-                    "time": time_range,
-                    "clash_between": [faculty_tracker[f_key], batch_label]
-                })
+                conflicts.append(
+                    {
+                        "type": "Faculty Conflict",
+                        "entity": faculty.get("name", fid),
+                        "day": day,
+                        "time": time_range,
+                        "clash_between": [faculty_tracker[f_key], batch_label],
+                    }
+                )
             else:
                 faculty_tracker[f_key] = batch_label
 
@@ -261,13 +298,15 @@ def find_conflicts(classes):
         if r_num:
             r_key = (r_num, day, time_range)
             if r_key in room_tracker:
-                conflicts.append({
-                    "type": "Room Conflict",
-                    "entity": f"Room {r_num}",
-                    "day": day,
-                    "time": time_range,
-                    "clash_between": [room_tracker[r_key], batch_label]
-                })
+                conflicts.append(
+                    {
+                        "type": "Room Conflict",
+                        "entity": f"Room {r_num}",
+                        "day": day,
+                        "time": time_range,
+                        "clash_between": [room_tracker[r_key], batch_label],
+                    }
+                )
             else:
                 room_tracker[r_key] = batch_label
 
@@ -299,8 +338,8 @@ def dashboard_stats() -> dict:
                 "total_classes": len(classes),
                 "total_faculty": len(faculty_ids),
                 "total_classrooms": len(room_numbers),
-                "total_conflicts": len(conflicts)
-            }
+                "total_conflicts": len(conflicts),
+            },
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -310,10 +349,7 @@ def dashboard_stats() -> dict:
 def get_conflicts():
     try:
         classes = get_all_classes()
-        return {
-            "status": "success",
-            "data": find_conflicts(classes)
-        }
+        return {"status": "success", "data": find_conflicts(classes)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -322,14 +358,13 @@ def get_conflicts():
 # ADMIN AUTHENTICATION & TIMETABLE UPDATE
 # ==========================================
 
-SECRET_KEY = "smart_campus_enterprise_jwt_secret_key"
-ALGORITHM = "HS256"
-
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/admin/login")
+
 
 class LoginData(BaseModel):
     username: str
     password: str
+
 
 class UpdateScheduleData(BaseModel):
     course: str
@@ -341,63 +376,83 @@ class UpdateScheduleData(BaseModel):
     new_faculty: dict
     new_room: dict
 
+
 def create_access_token(data: dict):
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(hours=4)
+    expire = datetime.now(timezone.utc) + timedelta(hours=TOKEN_EXPIRE_HOURS)
     to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
 
 def verify_admin(token: str = Depends(oauth2_scheme)):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         username: str = payload.get("sub")
         role: str = payload.get("role")
         if username is None or role != "administrator":
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+            raise HTTPException(
+                status_code=401, detail="Unauthorized: Admin access required"
+            )
         return username
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid or expired authentication token")
+        raise HTTPException(
+            status_code=401, detail="Invalid or expired authentication token"
+        )
+
 
 @app.post("/api/admin/login")
 def admin_login(data: LoginData):
-    if data.username.strip() == "admin_dibya" and data.password.strip() == "dibya123":
-        token = create_access_token({"sub": "admin_dibya", "role": "administrator"})
+    is_valid_user = secrets.compare_digest(data.username.strip(), ADMIN_USERNAME)
+    is_valid_pass = secrets.compare_digest(data.password.strip(), ADMIN_PASSWORD)
+
+    if is_valid_user and is_valid_pass:
+        token = create_access_token({"sub": ADMIN_USERNAME, "role": "administrator"})
         return {"status": "success", "access_token": token, "token_type": "bearer"}
-    
+
     raise HTTPException(status_code=401, detail="Invalid username or password")
+
 
 @app.get("/api/admin/verify")
 def check_admin_session(admin: str = Depends(verify_admin)):
     return {"status": "success", "admin": admin}
 
+
 @app.put("/api/timetable/update")
 def update_timetable(data: UpdateScheduleData, admin: str = Depends(verify_admin)):
     try:
-        sem_query = {"$in": [data.semester, int(data.semester)]} if data.semester.isdigit() else data.semester
+        sem_query = (
+            {"$in": [data.semester, int(data.semester)]}
+            if data.semester.isdigit()
+            else data.semester
+        )
         query = {
             "course": data.course.lower(),
             "semester": sem_query,
-            "section": data.section
+            "section": data.section,
         }
-        
+
         update_path = f"schedule.{data.day}.$[elem]"
         update_query = {
             "$set": {
                 f"{update_path}.subject": data.new_subject,
                 f"{update_path}.faculty": data.new_faculty,
-                f"{update_path}.room": data.new_room
+                f"{update_path}.room": data.new_room,
             }
         }
         array_filters = [{"elem.slot": data.slot}]
-        
-        result = db.data_set_1.update_one(query, update_query, array_filters=array_filters)
-        
+
+        result = db.data_set_1.update_one(
+            query, update_query, array_filters=array_filters
+        )
+
         if result.matched_count == 0:
-            raise HTTPException(status_code=404, detail="Target schedule slot not found in database")
-            
+            raise HTTPException(
+                status_code=404, detail="Target schedule slot not found in database"
+            )
+
         return {
             "status": "success",
-            "message": f"Timetable updated for {data.course.upper()} Sem-{data.semester} ({data.section}) on {data.day}, Slot {data.slot}."
+            "message": f"Timetable updated for {data.course.upper()} Sem-{data.semester} ({data.section}) on {data.day}, Slot {data.slot}.",
         }
     except HTTPException:
         raise
