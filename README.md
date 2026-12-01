@@ -67,7 +67,7 @@ cd Smart-Campus-automation
 **2. Setup the Backend (FastAPI)**
 
 ```
-cd backend-folder-name
+campus-backend
 pip install -r requirements.txt
 uvicorn main:app --reload
 
@@ -86,7 +86,3 @@ Built with precision and cursed energy by **Team Infinity Void** for the GEC Hac
 * **Raj (Dibyajyoti)** - Team Leader & Full-Stack Architect
 
 * **Mitransu** - Team Member
-
-* **Shitam** - Team Member
-
-* **Sahil** - Team Member
