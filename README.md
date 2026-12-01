@@ -2,6 +2,12 @@
 
 🚀 **Live Preview:** <https://smart-campus-automation.netlify.app/>
 
+## Deployment & Institutional Rollout
+
+Smart Campus Automation is a cloud-deployed campus scheduling project. The frontend is hosted on Netlify, while the FastAPI backend and MongoDB Atlas database currently use free-tier resources for the live demo.
+
+The project is designed with institutional use in mind. A college rollout would require appropriately sized paid hosting and database plans, institution-specific configuration, and validation under expected usage. Performance depends on the selected infrastructure and workload; free-tier services may have resource limits or cold starts.
+
 ## 📖 Project Overview
 
 Most educational institutions rely on manual timetable generation, which inevitably leads to overlapping classes, double-booked rooms, and resource mismanagement. **Smart Campus Automation** solves this by providing a dynamic, automated scheduling engine.
